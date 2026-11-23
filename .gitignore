@@ -1,5 +1,77 @@
+# Operating System files
 .DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
 
-reports/
+# Sensitive credentials & environment variables
+.env
+.env.*
+*.env
+!.env.example
 
+# Python runtime, bytecode & caches
 __pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Python virtual environments (uv, venv, conda)
+.venv/
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# Python testing & linting caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+.nox/
+.tox/
+
+# Node.js & Frontend dependencies/builds
+node_modules/
+.vite/
+.vite-temp/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# IDEs & Code Editors
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+*.sublime-project
+*.sublime-workspace
+
+# Project-specific artifacts & outputs
+reports/
