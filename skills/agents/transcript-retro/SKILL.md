@@ -1,163 +1,165 @@
 ---
 name: transcript-retro
-description: 对智能体对话转录日志（含所有 Subagent 子代理记录）进行客观、循证的复盘审计，提取技能演进、规范优化、工具固化与上下文治理建议。
+description: Conduct an objective, evidence-based retrospective audit of agent conversation transcripts (including all subagents) to extract skill improvements, workspace rule updates, deterministic tooling, and context hygiene recommendations.
 disable-model-invocation: true
 ---
 
-# 对话转录复盘（Transcript Retro）
+# Transcript Retro
 
-对智能体对话转录记录进行客观、证据驱动的会话后复盘。**默认自动递归发现并读取所有子代理（Subagent）的完整对话转录**，全景追踪控制面（父智能体调度）与数据面（子代理实际执行、工具调用、环境试错）的真实执行因果链路，系统化提取现有技能改进、工作区规范（`AGENTS.md`）、新技能孵化、确定性脚本固化、上下文卫生治理与用户提示词优化建议。
-
----
-
-## 执行拓扑（零上下文污染）
-
-在已有冗长且充满噪声的对话中直接进行复盘会消耗大量上下文 Token 并引入后验偏差。为保持纯净、零污染并节省 Token：
-
-- **主推模式（子代理派发 / Subagent Delegation）**：
-  在活动会话中被调用时，当前会话仅作为轻量调度器（Dispatcher）。定位目标会话转录路径后，派发一个全新、独立的子代理（`Role: Transcript Auditor`）。子代理在完全干净的独立上下文窗口中执行复盘提取、深度因果审计并生成 Markdown 报告，完成后向调度器汇报结果。
-- **直接模式（Direct Mode）**：
-  在全新的空会话中执行，或在不支持子代理调用的宿主环境中，智能体直接在当前会话运行提取脚本并完成审计。
+Perform an objective, evidence-driven post-session retrospective on agent conversation transcripts. **Automatically discovers and reads all subagent transcripts recursively by default**, tracing the end-to-end causal chain across the control plane (parent agent orchestration) and data plane (subagent execution, tool calls, and environment trial-and-error) to systematically extract improvements to existing skills, workspace rules (`AGENTS.md`), new skill candidates, deterministic scripts, context hygiene fixes, and user prompt ergonomics.
 
 ---
 
-## 输入参数
+## Execution Topology (Zero Context Pollution)
 
-- **转录路径**（可选）：目标 `transcript.jsonl` 文件或会话目录路径。若省略，定位脚本将自动探测最新或最相关的会话。
-- **`--offset N`**（可选）：分析前第 N 个历史会话（如 `--offset 1` 为倒数第二个会话）。
-- **输出路径**（可选）：复盘报告 `.md` 目标文件路径（默认为 `./reports/retro-<session_id>.md`）。
-- **`--no-subagents`**（可选）：禁用子代理自动递归发现，仅审计当前会话单层记录。
-- **`--friction-only`**（可选）：聚焦审查发生工具报错、重试试错、上下文膨胀或用户纠偏的关键摩擦步骤。
-- **`--full`**（可选）：展开全部子代理的逐步完整流水（默认采用“分层聚合”策略防上下文膨胀）。
-- **`--max-depth N`**（可选）：子代理递归最大深度（默认值为 2）。
+Running a retrospective directly inside an already long, noisy conversation consumes significant context tokens and introduces hindsight bias. To stay clean, unpolluted, and token-efficient:
+
+- **Primary Mode (Subagent Delegation)**:
+  When invoked inside an active session, the current session acts only as a lightweight dispatcher. After resolving the target transcript path, dispatch a fresh, isolated subagent (`Role: Transcript Auditor`). The subagent performs extraction, deep causal auditing, and Markdown report generation in a clean context window, then reports the results back to the dispatcher.
+- **Direct Mode**:
+  When executed in a fresh empty session, or in a host environment without subagent invocation support, run the extraction script and complete the audit directly in the current session.
 
 ---
 
-## 标准工作流
+## Inputs
 
-### 1. 定位目标转录文件（Resolve Target Transcript）
+- **Transcript path** (optional): Path to the target `transcript.jsonl` file or session directory. If omitted, the locator script auto-detects the latest or most relevant session.
+- **`--offset N`** (optional): Analyze the N-th previous historical session (e.g., `--offset 1` for the second-to-last session).
+- **Output path** (optional): Destination `.md` path for the retrospective report (defaults to `./reports/retro-<session_id>.md`).
+- **`--no-subagents`** (optional): Disable automatic recursive subagent discovery and audit only the top-level session transcript.
+- **`--friction-only`** (optional): Focus on key friction steps involving tool errors, retry loops, context bloat, or user corrections.
+- **`--full`** (optional): Expand the full step-by-step trace of all subagents (defaults to hierarchical aggregation to prevent context bloat).
+- **`--max-depth N`** (optional): Maximum recursion depth for subagent discovery (defaults to `2`).
 
-运行定位器以自动寻找目标会话的转录路径：
+Default report language: write the retrospective report and executive summary in English unless the user explicitly requests another language.
+
+---
+
+## Standard Workflow
+
+### 1. Resolve Target Transcript
+
+Run the locator to automatically find the target session transcript path:
 
 ```bash
 python3 <skill-dir>/scripts/find_transcript.py [optional-path] [--offset N]
 ```
 
-完成标准：在磁盘上确认有效的转录文件绝对路径。若存在多个候选或路径存疑，可使用 `--list` 参数查看最近的候选会话。
+Done when: a valid absolute path to the transcript file is confirmed on disk. If multiple candidates exist or the path is uncertain, use `--list` to inspect recent candidate sessions.
 
 ---
 
-### 2. 确定派发路径（Determine Dispatch Path）
+### 2. Determine Dispatch Path
 
-- **若宿主环境支持 `invoke_subagent`（推荐主推路径）**：
-  派发独立的审计子代理在干净窗口中执行审计。**切勿在当前父会话中直接倾倒或读取转录大文件**。
-  
-  调用 `invoke_subagent` 参数如下：
-  - **TypeName**: `"self"`（或 `"research"`）
+- **If the host supports `invoke_subagent` (recommended primary path)**:
+  Dispatch an isolated auditor subagent to run the audit in a clean context window. **Do not dump or read large transcript files directly in the parent session.**
+
+  Call `invoke_subagent` with:
+  - **TypeName**: `"self"` (or `"research"`)
   - **Role**: `"Transcript Auditor"`
   - **Prompt**:
     ```text
-    你是一名客观、独立的第三方对话转录审计员（Transcript Auditor）。请对以下会话转录进行端到端复盘分析：
+    You are an objective, independent third-party Transcript Auditor. Perform an end-to-end retrospective analysis of the following session transcript:
     <resolved-transcript-path>
 
-    执行说明：
-    1. 提取结构化数据：
-       运行命令：python3 <skill-dir>/scripts/extract_retro_context.py "<resolved-transcript-path>"
-       （注意：该脚本已默认启用多智能体递归发现，会自动提取所有子代理的对话、指标矩阵与摩擦热点）
-    2. 多智能体因果链路审计（Multi-Agent Hierarchy Audit）：
-       - 父智能体控制面：调度契约是否清晰？任务拆解与参数传递是否存在歧义或遗漏？
-       - 子智能体执行面：子代理内部的工具调用摩擦、环境报错、重复试错和算力资源调度是否存在瓶颈？
-       - 跨代理协作断层：问题根因是父智能体引导不当，还是子智能体技能缺失或未按规约执行？
-    3. 深入 6 大核心复盘维度：
-       - 1. 现有技能审查（提前结束 premature completion、发散 sprawl、规则沉积 sediment、完成标准模糊）
-       - 2. AGENTS.md 与工作区规范（添加明确的正面约束，避免重复踩坑）
-       - 3. 新技能孵化（识别具备清晰前置动词、检查标准的重复多步操作）
-       - 4. 确定性脚本与工具固化（将脆弱的临时 bash/python 逻辑沉淀为 scripts/ 确定性脚本）
-       - 5. 上下文卫生治理（检查 >10KB 大文件倾倒、缺乏渐进式披露、未过滤日志）
-       - 6. 用户提示词与交互人体工学（用户意图歧义点、智能体错失确认暂停点）
-    4. 撰写结构化复盘报告至：<output-path>（默认路径：./reports/retro-<session_id>.md）
-    5. 返回执行摘要、多智能体度量概览、前 3 项最高优先级改进行动项（Action Items）及本地文件链接。
+    Instructions:
+    1. Extract structured data:
+       Run: python3 <skill-dir>/scripts/extract_retro_context.py "<resolved-transcript-path>"
+       (Note: multi-agent recursive discovery is enabled by default and extracts conversations, metrics matrices, and friction hotspots across all subagents.)
+    2. Multi-Agent Hierarchy Audit:
+       - Parent agent control plane: Was the dispatch contract clear? Were task decomposition and parameter passing ambiguous or incomplete?
+       - Subagent execution plane: Were there bottlenecks in tool-call friction, environment errors, repeated trial-and-error, or compute/resource orchestration?
+       - Cross-agent coordination gaps: Was the root cause improper parent guidance, a missing subagent skill, or failure to follow specifications?
+    3. Deep dive into the 6 core retrospective dimensions:
+       - 1. Existing Skills Audit (premature completion, sprawl, rule sediment, vague completion criteria)
+       - 2. AGENTS.md & Workspace Conventions (adding concrete, positively framed constraints to prevent repeated pitfalls)
+       - 3. New Skills Induction (identifying repeated multi-step workflows with clear trigger verbs and verification criteria)
+       - 4. Deterministic Tooling & Scripts Extraction (solidifying fragile ad-hoc bash/python logic into deterministic scripts under scripts/)
+       - 5. Context Hygiene & Progressive Disclosure (checking for >10KB file dumps, missing progressive disclosure, unfiltered logs)
+       - 6. User Prompt & Clarification Ergonomics (ambiguous user intent, missed confirmation pause points)
+    4. Write the structured retrospective report in English (unless the user explicitly requested another language) to: <output-path> (default: ./reports/retro-<session_id>.md)
+    5. Return an executive summary, multi-agent metrics overview, the top 3 highest-priority action items, and a local file link to the report.
     ```
-  完成标准：子代理完成审计，向主调度器回复报告路径与高优先级建议。直接跳至 [步骤 5](#5-交付复盘成果摘要)。
+  Done when: the subagent finishes the audit and replies to the dispatcher with the report path and top-priority recommendations. Skip directly to [Step 5](#5-deliver-executive-summary).
 
-- **若直接执行（不支持子代理或已在新会话中）**：
-  在本地顺序执行步骤 3 与步骤 4。
+- **If executing directly (no subagent support or already in a fresh session)**:
+  Execute Steps 3 and 4 sequentially in the current session.
 
 ---
 
-### 3. 提取执行流水与多智能体摩擦（Direct Mode）
+### 3. Extract Execution Trace & Multi-Agent Friction (Direct Mode)
 
-运行确定性提取脚本，在零上下文污染的前提下获取紧凑的多智能体度量与摩擦热点：
+Run the deterministic extraction script to obtain compact multi-agent metrics and friction hotspots with zero context pollution:
 
 ```bash
 python3 <skill-dir>/scripts/extract_retro_context.py <resolved-transcript-path> [--friction-only]
 ```
 
-完成标准：加载多智能体层级度量矩阵（Agent 拓扑、步数、工具调用、时长）、子代理摩擦热点（`TOOL_ERROR`、`CONTEXT_BLOAT`、`USER_STEERING` 等事件），控制在紧凑上下文阈值内。
+Done when: the multi-agent hierarchy metrics matrix (agent topology, step counts, tool calls, duration) and subagent friction hotspots (`TOOL_ERROR`, `CONTEXT_BLOAT`, `USER_STEERING`, etc.) are loaded within a compact context budget.
 
 ---
 
-### 4. 围绕 6 维度展开深度审计并编写报告（Direct Mode）
+### 4. Conduct 6-Dimension Audit & Write Report (Direct Mode)
 
-结合多智能体因果链路与提取出的事实数据，对会话进行逐项核查。每项结论必须标注具体的 `[Step N]` 或 `[Agent: Role / Step N]` 证据：
+Combine the multi-agent causal chain with the extracted facts to audit the session item by item. Every finding must cite specific `[Step N]` or `[Agent: Role / Step N]` evidence:
 
-1. **现有技能审查（Existing Skills Audit）**：
-   - 调用的技能是否存在**提前结束**（未完成真正验收即退出）、**发散游离**（偏离主线执行多余操作）或**规则沉积**（过时规则造成干扰）？
-   - 技能交付物与完成判定标准是否具备确定性、二元可校验？
-2. **工作区规约与 AGENTS.md（AGENTS.md & Workspace Rules）**：
-   - 智能体是否在环境命令、工作区目录规范、数据分层、测试预算上反复摸索或违背规则？
-   - 应当向 `AGENTS.md` 写入什么具体、正向的行为约束？
-3. **新技能孵化机遇（New Skills Induction）**：
-   - 智能体是否手工执行了高频、多步骤且容易出错的流程？
-   - 该流程是否具备明确的触发动词、输入参数和可量化验收边界？
-4. **确定性脚本与工具固化（Deterministic Tooling & Scripts Extraction）**：
-   - 智能体是否在多次交互中即兴拼接复杂的 shell/python 单行命令？
-   - 是否应将其固化为 `scripts/` 下带参数校验与错误处理的确定性脚本？
-5. **上下文卫生与渐进式披露（Context Hygiene & Progressive Disclosure）**：
-   - 是否有步骤直接向上下文 dump 了 >10KB 的全量日志或源码文件？
-   - 是否应采用子集过滤、统计脚本或按需阅读实现渐进式披露？
-6. **用户提示与交互人体工学（User Prompt Ergonomics & Clarification）**：
-   - 用户初始 Prompt 是否存在语义二义性或需求超载？
-   - 智能体在面对关键分支路线时是否主动发起了结构化澄清询问（如 `ask_question`）？
+1. **Existing Skills Audit**:
+   - Did invoked skills suffer from **premature completion** (exiting before genuine verification), **sprawl** (wandering off-task into unnecessary actions), or **rule sediment** (stale rules causing interference)?
+   - Are skill deliverables and completion criteria deterministic and binary-checkable?
+2. **AGENTS.md & Workspace Conventions**:
+   - Did the agent repeatedly fumble or violate environment commands, workspace directory conventions, data layering, or test budgets?
+   - What concrete, positively phrased behavioral constraints should be added to `AGENTS.md`?
+3. **New Skills Induction**:
+   - Did the agent manually perform a high-frequency, multi-step, error-prone workflow?
+   - Does that workflow have clear trigger verbs, defined inputs, and quantifiable acceptance boundaries?
+4. **Deterministic Tooling & Scripts Extraction**:
+   - Did the agent repeatedly piece together complex ad-hoc shell/python one-liners across turns?
+   - Should that logic be solidified into a deterministic script under `scripts/` with argument validation and error handling?
+5. **Context Hygiene & Progressive Disclosure**:
+   - Did any step dump >10KB of full logs or source files directly into context?
+   - Should subset filtering, summary scripts, or on-demand reading be used for progressive disclosure?
+6. **User Prompt & Clarification Ergonomics**:
+   - Did the initial user prompt contain semantic ambiguity or overloaded requirements?
+   - Did the agent proactively pause for structured clarification (e.g., `ask_question`) at critical decision branches?
 
-按照 [复盘报告模板](#复盘报告模板) 撰写报告至 `./reports/retro-<session_id>.md`。
+Write the report to `./reports/retro-<session_id>.md` following the [Retrospective Report Template](#retrospective-report-template).
 
-完成标准：报告文件写入磁盘且非空（`test -s <output-path>`），并包含具体的代码/配置/Diff 改进提议。
-
----
-
-### 5. 交付复盘成果摘要（Deliver Executive Summary）
-
-在聊天对话中向用户交付清晰、精简的总结：
-- **核心度量指标**：会话 ID、总耗时、总步数、子代理数量及工具调用分布。
-- **多智能体全景**：展示各 Agent（控制面 vs 数据面）的职责、步数与摩擦占比。
-- **Top 3 杠杆改行动项**：列出最关键的 3 项改进，明确指出需要修改或新增的文件。
-- **报告链接**：提供可点击的本地绝对路径链接（`file:///...`）。
+Done when: the report file is written to disk and non-empty (`test -s <output-path>`), and contains concrete code, configuration, or diff improvement proposals.
 
 ---
 
-## 复盘报告模板
+### 5. Deliver Executive Summary
 
-统一采用以下格式输出至 `./reports/retro-<session_id>.md`：
+Deliver a clear, concise summary to the user in chat:
+- **Core Metrics**: Session ID, total duration, total steps, subagent count, and tool call distribution.
+- **Multi-Agent Landscape**: Roles, step counts, and friction share across agents (control plane vs. data plane).
+- **Top 3 High-Leverage Action Items**: List the 3 most impactful improvements, explicitly naming files to modify or add.
+- **Report Link**: Provide a clickable local file link (`file:///...`).
+
+---
+
+## Retrospective Report Template
+
+Use the following structure when writing `./reports/retro-<session_id>.md`:
 
 ```markdown
-# 智能体对话复盘审计报告：`<session_id>`
+# Agent Conversation Retrospective Report: `<session_id>`
 
-- **转录文件**: `<transcript_path>`
-- **执行宿主**: `<antigravity | claude-code | cline>`
-- **总步数**: `<total_steps>` | **工具调用**: `<total_tool_calls>` | **执行耗时**: `<duration>`
-- **子代理数**: `<subagents_count>`（主控制面: 1 | 子执行面: `<N>`）
-
----
-
-## 执行摘要（Executive Summary）
-<用 2-3 句话总结本次会话的核心意图、最终交付结果、以及在控制面与子代理执行面中观察到的主要摩擦点>
+- **Transcript**: `<transcript_path>`
+- **Host**: `<antigravity | claude-code | cline>`
+- **Total Steps**: `<total_steps>` | **Tool Calls**: `<total_tool_calls>` | **Duration**: `<duration>`
+- **Subagents**: `<subagents_count>` (Control Plane: 1 | Data Plane: `<N>`)
 
 ---
 
-## 多智能体全景度量（Multi-Agent Metrics Landscape）
+## Executive Summary
+<2-3 sentences summarizing the core session intent, final deliverables, and primary friction points observed across the control plane and subagent execution plane>
 
-| 智能体 (Agent) | 职责角色 (Role) | 步数 (Steps) | 工具调用 (Tools) | 报错 (Errors) | 摩擦点 (Frictions) | 耗时 (Duration) |
+---
+
+## Multi-Agent Metrics Landscape
+
+| Agent | Role | Steps | Tool Calls | Errors | Frictions | Duration |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | Root Session | Orchestrator / Dispatcher | ... | ... | ... | ... | ... |
 | Subagent-1 | Planning Specialist | ... | ... | ... | ... | ... |
@@ -166,52 +168,52 @@ python3 <skill-dir>/scripts/extract_retro_context.py <resolved-transcript-path> 
 
 ---
 
-## 摩擦热点分析（Friction Hotspots）
+## Friction Hotspots
 
-| 发生节点 (Agent / Step) | 摩擦类型 (Type) | 现象与表现 (What Happened) | 根本原因剖析 (Root Cause) |
+| Location (Agent / Step) | Type | What Happened | Root Cause |
 | :--- | :--- | :--- | :--- |
-| `[Subagent: Implementation / Step 24]` | Tool Error | 运行脚本报错缺少依赖或语法错误 | 脚本未做前置防御检查 |
-| `[Root / Step 5]` | Context Bloat | 巨型日志 dump (58KB) | 缺少分页或过滤直接查看全文 |
+| `[Subagent: Implementation / Step 24]` | Tool Error | Script failed with missing dependency or syntax error | Script lacked pre-flight checks |
+| `[Root / Step 5]` | Context Bloat | Massive log dump (58KB) | Read entire file without pagination or filtering |
 
 ---
 
-## 6 维度改进建议（Actionable Recommendations）
+## Actionable Recommendations (6 Dimensions)
 
-### 1. 现有技能审查（Existing Skills）
-- **目标技能**: `<skill-name>`（或 "无"）
-- **现存问题**: <提前结束 / 发散游离 / 规则沉积 / 标准模糊>
-- **建议修改**:
+### 1. Existing Skills Audit
+- **Target Skill**: `<skill-name>` (or "None")
+- **Observed Issue**: <premature completion / sprawl / rule sediment / vague criteria>
+- **Proposed Change**:
   ```diff
   ...
   ```
 
-### 2. AGENTS.md 与工作区规约（AGENTS.md & Workspace Conventions）
-- **观察到的踩坑现象**: <智能体在何处反复尝试或偏离项目既定规范>
-- **建议新增的正面约束**:
+### 2. AGENTS.md & Workspace Conventions
+- **Observed Pitfall**: <Where the agent repeatedly struggled or deviated from project conventions>
+- **Proposed Positive Constraint**:
   > [!TIP]
-  > <明确、具有可操作性的正面规则语句，可直接追加到 AGENTS.md>
+  > <Clear, actionable, positively phrased rule ready to append to AGENTS.md>
 
-### 3. 新技能孵化机会（New Skills Induction）
-- **提议技能名称**: `<skill-name>`
-- **触发场景与条件**: <何时调用>
-- **核心执行流程**: <关键步骤提炼>
+### 3. New Skills Induction
+- **Proposed Skill Name**: `<skill-name>`
+- **Trigger Conditions**: <When to invoke>
+- **Core Workflow**: <Key steps distilled>
 
-### 4. 确定性脚本与工具固化（Deterministic Tooling & Scripts）
-- **候选逻辑**: <临时拼凑的 ad-hoc 命令或频繁重复的逻辑>
-- **提议固化脚本**: `scripts/<script_name>.py`（附核心功能与接口定义）
+### 4. Deterministic Tooling & Scripts
+- **Candidate Logic**: <Ad-hoc commands or frequently repeated logic>
+- **Proposed Script**: `scripts/<script_name>.py` (include core responsibilities and CLI interface)
 
-### 5. 上下文卫生与渐进披露（Context Hygiene & Progressive Disclosure）
-- **膨胀热点节点**: <包含过大 Payload 的步骤>
-- **治理策略**: <增加截断过滤、使用统计摘要脚本或流式读取>
+### 5. Context Hygiene & Progressive Disclosure
+- **Bloat Hotspot**: <Steps with oversized payloads>
+- **Remediation Strategy**: <Add truncation/filtering, summary stats scripts, or streaming/targeted reads>
 
-### 6. 用户提示与交互人体工学（User Prompt & Clarification Ergonomics）
-- **交互瓶颈观察**: <提示词二义性或智能体未能在关键分叉点主动暂停澄清>
-- **改进启发**: <更佳的提示词结构或智能体主动确认节点设计>
+### 6. User Prompt & Clarification Ergonomics
+- **Interaction Bottleneck**: <Prompt ambiguity or missed confirmation pause points at key branches>
+- **Improvement Insight**: <Better prompt structure or proactive agent confirmation checkpoints>
 
 ---
 
-## 优先级行动清单（Prioritized Action Checklist）
-- [ ] **P0**: <最高优先级修复，消除严重摩擦与环境阻碍>
-- [ ] **P1**: <次高优先级改进，提升单次交互效率与质量>
-- [ ] **P2**: <长期演进项，进一步完善技能生态与确定性工具>
+## Prioritized Action Checklist
+- [ ] **P0**: <Highest-priority fix eliminating severe friction or environment blockers>
+- [ ] **P1**: <High-priority improvement boosting single-session efficiency and quality>
+- [ ] **P2**: <Longer-term enhancement refining the skill ecosystem and deterministic tooling>
 ```

@@ -1,77 +1,77 @@
 {
-  "title": "软件架构浏览器 · 示例",
-  "revision": "示例方案 · 非仓库分析结果",
+  "title": "Architecture Explorer · Sample",
+  "revision": "Sample design · Not extracted from a repository",
   "views": [
     {
       "id": "design",
-      "label": "方案设计",
+      "label": "Proposed design",
       "notes": [
-        "此数据仅演示交互，可替换为仓库或文字方案提取的模型。"
+        "Sample data for interaction demo only; replace with a model extracted from a repository or written design."
       ],
       "nodes": [
         {
           "id": "web",
-          "label": "用户界面",
+          "label": "Web UI",
           "kind": "interface",
-          "summary": "提交请求并查看处理结果",
+          "summary": "Submits requests and displays results",
           "evidence": [
             {
               "status": "proposed",
-              "source": "示例设计 §1",
-              "detail": "提交请求并查看处理结果"
+              "source": "Sample design §1",
+              "detail": "Submits requests and displays results"
             }
           ]
         },
         {
           "id": "api",
-          "label": "应用服务",
+          "label": "App Service",
           "kind": "service",
-          "summary": "编排业务处理与数据访问",
+          "summary": "Orchestrates business logic and data access",
           "evidence": [
             {
               "status": "proposed",
-              "source": "示例设计 §1",
-              "detail": "编排业务处理与数据访问"
+              "source": "Sample design §1",
+              "detail": "Orchestrates business logic and data access"
             }
           ]
         },
         {
           "id": "db",
-          "label": "数据库",
+          "label": "Database",
           "kind": "store",
-          "summary": "持久化业务记录",
+          "summary": "Persists business records",
           "evidence": [
             {
               "status": "proposed",
-              "source": "示例设计 §1",
-              "detail": "持久化业务记录"
+              "source": "Sample design §1",
+              "detail": "Persists business records"
             }
           ]
         },
         {
           "id": "router",
-          "label": "请求路由",
+          "label": "Request Router",
           "kind": "interface",
-          "summary": "校验并分派请求",
+          "summary": "Validates and dispatches incoming requests",
           "evidence": [
             {
               "status": "proposed",
-              "source": "示例设计 §1",
-              "detail": "校验并分派请求"
+              "source": "Sample design §1",
+              "detail": "Validates and dispatches incoming requests"
             }
           ],
           "parent": "api"
         },
         {
           "id": "core",
-          "label": "业务组件",
+          "label": "Domain Component",
           "kind": "service",
-          "summary": "执行业务规则",
+          "summary": "Executes business rules",
           "evidence": [
             {
               "status": "proposed",
-              "source": "示例设计 §1",
-              "detail": "执行业务规则"
+              "source": "Sample design §1",
+              "detail": "Executes business rules"
             }
           ],
           "parent": "api"
@@ -82,12 +82,12 @@
           "id": "0",
           "source": "web",
           "target": "router",
-          "label": "HTTP 请求",
+          "label": "HTTP request",
           "evidence": [
             {
               "status": "proposed",
-              "source": "示例设计 §1",
-              "detail": "HTTP 请求"
+              "source": "Sample design §1",
+              "detail": "HTTP request"
             }
           ]
         },
@@ -95,12 +95,12 @@
           "id": "1",
           "source": "router",
           "target": "core",
-          "label": "调用",
+          "label": "Calls",
           "evidence": [
             {
               "status": "proposed",
-              "source": "示例设计 §1",
-              "detail": "调用"
+              "source": "Sample design §1",
+              "detail": "Calls"
             }
           ]
         },
@@ -108,12 +108,12 @@
           "id": "2",
           "source": "core",
           "target": "db",
-          "label": "读写",
+          "label": "Reads / writes",
           "evidence": [
             {
               "status": "proposed",
-              "source": "示例设计 §1",
-              "detail": "读写"
+              "source": "Sample design §1",
+              "detail": "Reads / writes"
             }
           ]
         }
