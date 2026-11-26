@@ -112,10 +112,6 @@ class FakeColabHarness:
             self.models_ready = True
             return self._emit_json(cmd, {"rc": 0, "stdout": "ok", "stderr": ""})
 
-        if "mineru server start" in code:
-            self.server_healthy = True
-            return self._emit_json(cmd, {"rc": 0, "stdout": "started", "stderr": ""})
-
         if "mineru server status --json" in code and "mineru list parses --json" not in code:
             status = {
                 "running": self.server_healthy,
@@ -127,7 +123,11 @@ class FakeColabHarness:
                     }
                 },
             }
-            return self._emit_json(cmd, {"rc": 0 if self.server_healthy else 1, "stdout": json.dumps(status), "stderr": ""})
+            return self._emit_json(cmd, {"rc": 0, "stdout": json.dumps(status), "stderr": ""})
+
+        if "mineru server start" in code:
+            self.server_healthy = True
+            return self._emit_json(cmd, {"rc": 0, "stdout": "started", "stderr": ""})
 
         if "mineru list parses --json" in code:
             return self._emit_json(cmd, {"parse_server": {"local": {"healthy": self.server_healthy}}, "parses": "[]"})
@@ -225,7 +225,7 @@ class ColabMineruTests(unittest.TestCase):
         harness = FakeColabHarness()
         runner = cm.ColabRunner("colab", run_fn=harness)
         out_dir = self.root / "papers" / "software-engineering"
-        cfg = cm.parse_args([str(self.pdf), str(out_dir), "--poll-interval", "0"])
+        cfg = cm.parse_args([str(self.pdf), str(out_dir), "--poll-interval", "0", "--server-timeout", "1"])
 
         result = cm.run_pipeline(cfg, runner=runner)
         self.assertTrue(result.exists())

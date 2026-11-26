@@ -263,7 +263,9 @@ def ensure_server_and_models(runner: ColabRunner, cfg: Config, session: str) -> 
                     f"Model download/verify failed for tier '{target_managed_tier}':\n{dl_res['stdout']}\n{dl_res['stderr']}"
                 )
 
-    setup_cmds = ["mineru server status --json >/dev/null 2>&1 || mineru server start"]
+    setup_cmds = []
+    if not _is_server_ready(status_res, None):
+        setup_cmds.append("mineru server start")
     if target_managed_tier is not None:
         setup_cmds.append(f"mineru config set parse_server.local.managed_tier {shlex.quote(target_managed_tier)}")
         setup_cmds.append("mineru config set parse_server.local.mode managed")
