@@ -31,7 +31,7 @@ Running a retrospective directly inside an already long, noisy conversation cons
 - **`--full`** (optional): Expand the full step-by-step trace of all subagents (defaults to hierarchical aggregation to prevent context bloat).
 - **`--max-depth N`** (optional): Maximum recursion depth for subagent discovery (defaults to `2`).
 
-Default report language: write the retrospective report and executive summary in English unless the user explicitly requests another language.
+Use Simplified Chinese for the retrospective report and chat summary unless the user explicitly requests another language. Apply the selected language to headings, field labels, table headers, analysis, and action items. Preserve commands, paths, verbatim errors, and evidence markers such as `[Step N]` exactly as recorded or specified.
 
 ---
 
@@ -54,7 +54,7 @@ Done when: a valid absolute path to the transcript file is confirmed on disk. If
 - **If the host supports `invoke_subagent` (recommended primary path)**:
   Dispatch an isolated auditor subagent to run the audit in a clean context window. **Do not dump or read large transcript files directly in the parent session.**
 
-  Call `invoke_subagent` with:
+  Substitute the selected report language for `<report-language>` in the prompt before dispatch. Call `invoke_subagent` with:
   - **TypeName**: `"self"` (or `"research"`)
   - **Role**: `"Transcript Auditor"`
   - **Prompt**:
@@ -77,8 +77,8 @@ Done when: a valid absolute path to the transcript file is confirmed on disk. If
        - 4. Deterministic Tooling & Scripts Extraction (solidifying fragile ad-hoc bash/python logic into deterministic scripts under scripts/)
        - 5. Context Hygiene & Progressive Disclosure (checking for >10KB file dumps, missing progressive disclosure, unfiltered logs)
        - 6. User Prompt & Clarification Ergonomics (ambiguous user intent, missed confirmation pause points)
-    4. Write the structured retrospective report in English (unless the user explicitly requested another language) to: <output-path> (default: ./reports/retro-<session_id>.md)
-    5. Return an executive summary, multi-agent metrics overview, the top 3 highest-priority action items, and a local file link to the report.
+    4. Write the structured retrospective report in <report-language>, including headings and table labels. Preserve commands, paths, verbatim errors, and evidence markers. Save it to: <output-path> (default: ./reports/retro-<session_id>.md)
+    5. Return an executive summary in <report-language> with the multi-agent metrics overview, the top 3 highest-priority action items, and a local file link to the report.
     ```
   Done when: the subagent finishes the audit and replies to the dispatcher with the report path and top-priority recommendations. Skip directly to [Step 5](#5-deliver-executive-summary).
 
@@ -140,7 +140,7 @@ Deliver a clear, concise summary to the user in chat:
 
 ## Retrospective Report Template
 
-Use the following structure when writing `./reports/retro-<session_id>.md`:
+Render the headings, labels, and prose below in the selected report language when writing `./reports/retro-<session_id>.md`:
 
 ```markdown
 # Agent Conversation Retrospective Report: `<session_id>`
