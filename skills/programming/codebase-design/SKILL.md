@@ -14,7 +14,7 @@ Select the branch matching the task. Present architectures via structured text/A
 ### Branch A: Greenfield Module & Interface Design
 
 1. **Frame scope and shared decisions**: Identify core capabilities, primary callers, critical paths, invariants, external/volatile dependencies, and cross-module decisions. Done when all callers, external dependencies, and shared decisions in scope are accounted for.
-2. **Partition modules and submodules**: Group responsibilities around hidden knowledge and independent change axes (Principles 1–5); decide for each module whether it stays unified or splits into internal submodules, quarantining unavoidable complexity inside rarely touched internal submodules. Done when every responsibility and cross-module decision has a single owner or canonical spec.
+2. **Partition modules and submodules.** At each module, introduce a child when its boundary encapsulates an independently understandable design decision or materially reduces what its callers must know (Principles 1–5). Apply the same test inside each child. Stop on a branch when further division offers neither benefit. Done when every responsibility and cross-module decision has a single owner or canonical spec.
 3. **Specify exposed interfaces and seams**: Draft each module's public contract first (Principles 6–11)—formal/informal surface, defaults, error/special-case strategy, `Seam` boundaries, and `Context` ownership. Done when every contract is complete without internal mechanics.
 4. **Verify**: Satisfy **Completion Criteria** for every module in scope.
 
@@ -31,7 +31,7 @@ When a major module split, seam placement, or exposed interface carries high lon
 
 ## Completion Criteria
 
-A task completes only when **every module in scope** has all four sections explicitly documented in the architectural specification:
+Document all four sections for **every module in scope, including submodules at every depth**. A single shared tree can show the hierarchy for the whole specification.
 
 1. **Module & Submodule Tree**: Responsibility, hidden design decisions, internal submodule breakdown (or rationale for remaining unified), and textual hierarchy map.
 2. **Exposed Interface Contract**: Public entry points/types, minimal caller mental model, common-case defaults, critical-path behaviour, invariants/ordering/concurrency guarantees, and error/special-case disposition (defined out, masked, aggregated, fail-fast, or exposed).
@@ -40,7 +40,7 @@ A task completes only when **every module in scope** has all four sections expli
 
 ## Vocabulary
 
-- **Module**: any architectural unit with an interface and hidden internals (package, service, subsystem, class, or component).
+- **Module**: any architectural unit with an interface and hidden internals (package, service, subsystem, class, or component). A submodule is a module inside another module. Apply the same design principles to its boundary and specify its contract from the perspective of its direct callers, even when they are all internal to the parent.
 - **Interface**: everything a caller must know to use a module—formal signatures/types plus informal semantics (defaults, invariants, ordering constraints, concurrency guarantees, side effects, critical-path guarantees, and error behaviour).
 - **Depth**: capability gained by callers per unit of cognitive load required by the interface. A **deep module** offers high leverage behind a small contract; a **shallow module** exposes nearly as much complexity as it hides.
 - **False abstraction**: an interface that looks simple by omitting details callers genuinely need, creating obscurity and unknown unknowns.
