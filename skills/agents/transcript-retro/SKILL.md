@@ -71,10 +71,10 @@ Done when: a valid absolute path to the transcript file is confirmed on disk. If
        - Subagent execution plane: Were there bottlenecks in tool-call friction, environment errors, repeated trial-and-error, or compute/resource orchestration?
        - Cross-agent coordination gaps: Was the root cause improper parent guidance, a missing subagent skill, or failure to follow specifications?
     3. Deep dive into the 6 core retrospective dimensions:
-       - 1. Existing Skills Audit (premature completion, sprawl, rule sediment, vague completion criteria)
+       - 1. Existing Skills Audit (apply the script decision criteria in step 4, dimension 1 of <skill-dir>/SKILL.md to each proposed skill change)
        - 2. AGENTS.md & Workspace Conventions (adding concrete, positively framed constraints to prevent repeated pitfalls)
        - 3. New Skills Induction (identifying repeated multi-step workflows with clear trigger verbs and verification criteria)
-       - 4. Deterministic Tooling & Scripts Extraction (solidifying fragile ad-hoc bash/python logic into deterministic scripts under scripts/)
+       - 4. Deterministic Tooling & Scripts Extraction (identify reusable commands or scripts for repeated operations)
        - 5. Context Hygiene & Progressive Disclosure (checking for >10KB file dumps, missing progressive disclosure, unfiltered logs)
        - 6. User Prompt & Clarification Ergonomics (ambiguous user intent, missed confirmation pause points)
     4. Write the structured retrospective report in <report-language>, including headings and table labels. Preserve commands, paths, verbatim errors, and evidence markers. Save it to: <output-path> (default: ./reports/retro-<session_id>.md)
@@ -106,6 +106,7 @@ Combine the multi-agent causal chain with the extracted facts to audit the sessi
 1. **Existing Skills Audit**:
    - Did invoked skills suffer from **premature completion** (exiting before genuine verification), **sprawl** (wandering off-task into unnecessary actions), or **rule sediment** (stale rules causing interference)?
    - Are skill deliverables and completion criteria deterministic and binary-checkable?
+   - For each proposed improvement, cite the step that exposed the problem and inspect the target skill's instructions, bundled scripts, and commands it already uses. Clarify the instructions when the problem is a judgment call or an unclear completion criterion. When the transcript shows repeated or error-prone parsing, transformation, or validation with a checkable result, identify a command or script to reuse. If it covers only part of the operation, consider extending it. Recommend a new helper under the target skill's `scripts/` when the existing tools leave a concrete gap. Record the choice and its reason in one sentence per recommendation.
 2. **AGENTS.md & Workspace Conventions**:
    - Did the agent repeatedly fumble or violate environment commands, workspace directory conventions, data layering, or test budgets?
    - What concrete, positively phrased behavioral constraints should be added to `AGENTS.md`?
@@ -181,7 +182,8 @@ Render the headings, labels, and prose below in the selected report language whe
 
 ### 1. Existing Skills Audit
 - **Target Skill**: `<skill-name>` (or "None")
-- **Observed Issue**: <premature completion / sprawl / rule sediment / vague criteria>
+- **Observed Issue**: <What went wrong and at which step>
+- **Script Decision**: <Explain why clearer instructions, reuse of a named command, extension of an existing script, or a new bundled script addresses this finding.>
 - **Proposed Change**:
   ```diff
   ...
@@ -200,7 +202,7 @@ Render the headings, labels, and prose below in the selected report language whe
 
 ### 4. Deterministic Tooling & Scripts
 - **Candidate Logic**: <Ad-hoc commands or frequently repeated logic>
-- **Proposed Script**: `scripts/<script_name>.py` (include core responsibilities and CLI interface)
+- **Tooling Recommendation**: <Name the command or script, its inputs, and its checkable result. Refer back to the skill recommendation if already covered. Omit this entry when no tooling change is warranted.>
 
 ### 5. Context Hygiene & Progressive Disclosure
 - **Bloat Hotspot**: <Steps with oversized payloads>

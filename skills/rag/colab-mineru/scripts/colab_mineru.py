@@ -185,7 +185,7 @@ def provision_session(runner: ColabRunner, cfg: Config) -> tuple[str, bool]:
     if cfg.session:
         # Check if session already exists; if not, create it with the requested name.
         sessions_out = runner.run_cli(["sessions"], check=False)
-        pattern = rf"(?:^|\s){re.escape(cfg.session)}(?=\s|$)"
+        pattern = rf"(?:^|[\s\[]){re.escape(cfg.session)}(?=[\s\]]|$)"
         if sessions_out.returncode == 0 and re.search(pattern, sessions_out.stdout, re.MULTILINE):
             log(f"Reusing existing Colab session '{cfg.session}'")
             return cfg.session, False
