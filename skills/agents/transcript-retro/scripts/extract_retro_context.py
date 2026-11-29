@@ -35,6 +35,24 @@ def clean_user_prompt(text: str) -> str:
     return text.strip()
 
 
+_EN_STEERING_RE = re.compile(
+    r"(?<![-_])\b(?:wrong|error|fail|failed|incorrect)\b(?![-_])",
+    re.IGNORECASE,
+)
+_CJK_STEERING_KEYWORDS = ("不对", "不是", "重新", "不要", "修复")
+
+
+def is_user_steering_input(clean_text: str, *, is_initial_turn: bool) -> bool:
+    """Detect mid-session corrective user steering while ignoring initial prompts and file paths."""
+    if is_initial_turn or not clean_text:
+        return False
+    prose = re.sub(r"https?://\S+", " ", clean_text)
+    prose = re.sub(r"`[^`]+`", " ", prose)
+    prose = re.sub(r"""["'](?:/|~/|[A-Za-z]:\\)[^"'\n]+["']""", " ", prose)
+    prose = re.sub(r"(?:^|\s)(?:/|~/|[A-Za-z]:\\)\S+", " ", prose)
+    return bool(_EN_STEERING_RE.search(prose)) or any(k in prose for k in _CJK_STEERING_KEYWORDS)
+
+
 def extract_session_id(file_path: Path) -> str:
     """Extract human-meaningful session ID from path."""
     parts = list(file_path.parts)
@@ -161,6 +179,7 @@ def parse_transcript_compact(
     if is_antigravity:
         i = 0
         n = len(parsed_objects)
+        user_turn_count = 0
         while i < n:
             item = parsed_objects[i]
             step_idx = item.get("step_index", len(steps))
@@ -188,7 +207,8 @@ def parse_transcript_compact(
             if step_type == "USER_INPUT" or source == "USER_EXPLICIT":
                 clean_text = clean_user_prompt(content)
                 first_line = clean_text.split("\n")[0][:100] if clean_text else "User Input"
-                is_correction = any(k in clean_text.lower() for k in ["wrong", "error", "fail", "不对", "不是", "重新", "不要", "修复"])
+                is_correction = is_user_steering_input(clean_text, is_initial_turn=(user_turn_count == 0))
+                user_turn_count += 1
                 
                 step_record = {
                     "step_idx": step_idx,

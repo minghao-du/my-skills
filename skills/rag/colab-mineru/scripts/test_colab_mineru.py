@@ -50,7 +50,9 @@ class FakeColabHarness:
         sub = cmd[1]
 
         if sub == "sessions":
-            out = "\n".join(f"{s}  T4  RUNNING" for s in self.sessions) or "No active sessions found on server."
+            out = "\n".join(
+                s if s.startswith("[") else f"{s}  T4  RUNNING" for s in self.sessions
+            ) or "No active sessions found on server."
             return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
 
         if sub == "new":
@@ -270,6 +272,28 @@ class ColabMineruTests(unittest.TestCase):
         cfg2 = cm.parse_args([str(self.pdf), str(self.root / "b.md"), "-s", "my-vm", "--poll-interval", "0"])
         cm.run_pipeline(cfg2, runner=cm.ColabRunner("colab", run_fn=harness2))
         self.assertIn("new", [c[1] for c in harness2.calls])
+
+        # Real `colab sessions` output wraps session names in brackets: `[my-vm] gpu-t4-...`
+        harness3 = FakeColabHarness(
+            existing_sessions=["[my-vm] gpu-t4-s-usw4a2-kwi1p9bj1f30 | Hardware: T4 | Shape: Standard | Variant: GPU"],
+            mineru_preinstalled=True,
+            server_prehealthy=True,
+        )
+        cfg3 = cm.parse_args([str(self.pdf), str(self.root / "c.md"), "-s", "my-vm", "--keep", "--poll-interval", "0"])
+        cm.run_pipeline(cfg3, runner=cm.ColabRunner("colab", run_fn=harness3))
+        subcommands3 = [c[1] for c in harness3.calls]
+        self.assertNotIn("new", subcommands3)
+        self.assertNotIn("stop", subcommands3)
+
+        # Bracketed prefix `[my-vm-2]` must not falsely match `my-vm`
+        harness4 = FakeColabHarness(
+            existing_sessions=["[my-vm-2] gpu-t4-s-usw4a2-kwi1p9bj1f30 | Hardware: T4 | Shape: Standard | Variant: GPU"],
+            mineru_preinstalled=True,
+            server_prehealthy=True,
+        )
+        cfg4 = cm.parse_args([str(self.pdf), str(self.root / "d.md"), "-s", "my-vm", "--poll-interval", "0"])
+        cm.run_pipeline(cfg4, runner=cm.ColabRunner("colab", run_fn=harness4))
+        self.assertIn("new", [c[1] for c in harness4.calls])
 
     def test_pagination_fallback_merges_chunks(self) -> None:
         harness = FakeColabHarness(fail_full_parse=True, total_pages=90, mineru_preinstalled=True, server_prehealthy=True)
