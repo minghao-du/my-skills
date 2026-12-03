@@ -26,6 +26,12 @@ DEFAULT_CHUNK_SIZE = 40
 DEFAULT_POLL_INTERVAL = 15
 DEFAULT_SERVER_TIMEOUT = 600
 DEFAULT_PARSE_TIMEOUT = 600
+DEFAULT_CLI_TIMEOUT = 60
+DEFAULT_TRANSFER_CLI_TIMEOUT = 300
+SHORT_PROBE_TIMEOUT = 30
+EXEC_WALL_TIMEOUT_MARGIN = 20
+DEFAULT_EXEC_RETRIES = 3
+DEFAULT_EXEC_RETRY_BACKOFF = 2.0
 REMOTE_PATH_PREFIX = 'export PATH="/root/.local/bin:$PATH"'
 
 MANAGED_TIER_MAP: dict[str, str | None] = {
@@ -44,6 +50,10 @@ EXTRA_SPEC_MAP: dict[str, str] = {
 
 class ColabMineruError(RuntimeError):
     """Raised when Colab provisioning, MinerU setup, or parsing fails."""
+
+
+class ColabTimeoutError(ColabMineruError):
+    """Raised when a `colab` CLI subprocess exceeds its wall-clock timeout."""
 
 
 @dataclass(frozen=True)
@@ -121,13 +131,34 @@ def log(msg: str) -> None:
 class ColabRunner:
     """Thin wrapper over the local `colab` CLI."""
 
-    def __init__(self, colab_bin: str = "colab", run_fn: Callable[..., subprocess.CompletedProcess[str]] | None = None):
+    def __init__(
+        self,
+        colab_bin: str = "colab",
+        run_fn: Callable[..., subprocess.CompletedProcess[str]] | None = None,
+        *,
+        exec_retries: int = DEFAULT_EXEC_RETRIES,
+        exec_retry_backoff: float = DEFAULT_EXEC_RETRY_BACKOFF,
+        sleep_fn: Callable[[float], None] = time.sleep,
+    ):
         self.colab_bin = colab_bin
         self._run_fn = run_fn or subprocess.run
+        self.exec_retries = max(1, exec_retries)
+        self.exec_retry_backoff = exec_retry_backoff
+        self._sleep_fn = sleep_fn
 
-    def run_cli(self, args: Sequence[str], *, input_text: str | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:
+    def run_cli(
+        self,
+        args: Sequence[str],
+        *,
+        input_text: str | None = None,
+        check: bool = True,
+        timeout: float | None = DEFAULT_CLI_TIMEOUT,
+    ) -> subprocess.CompletedProcess[str]:
         cmd = [self.colab_bin, *args]
-        proc = self._run_fn(cmd, input=input_text, text=True, capture_output=True)
+        try:
+            proc = self._run_fn(cmd, input=input_text, text=True, capture_output=True, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            raise ColabTimeoutError(f"Command timed out after {timeout}s: {' '.join(cmd)}") from exc
         if check and proc.returncode != 0:
             detail = (proc.stderr or proc.stdout or "").strip()
             raise ColabMineruError(f"Command failed ({proc.returncode}): {' '.join(cmd)}\n{detail}")
@@ -137,23 +168,45 @@ class ColabRunner:
         args = ["new", "-s", session]
         if gpu:
             args.extend(["--gpu", gpu])
-        self.run_cli(args)
+        self.run_cli(args, timeout=DEFAULT_TRANSFER_CLI_TIMEOUT)
 
     def stop_session(self, session: str) -> None:
-        self.run_cli(["stop", "-s", session])
+        self.run_cli(["stop", "-s", session], timeout=DEFAULT_CLI_TIMEOUT)
 
     def upload(self, session: str, local_path: Path, remote_path: str) -> None:
-        self.run_cli(["upload", "-s", session, str(local_path), remote_path])
+        self.run_cli(["upload", "-s", session, str(local_path), remote_path], timeout=DEFAULT_TRANSFER_CLI_TIMEOUT)
 
     def download(self, session: str, remote_path: str, local_path: Path) -> None:
-        self.run_cli(["download", "-s", session, remote_path, str(local_path)])
+        self.run_cli(["download", "-s", session, remote_path, str(local_path)], timeout=DEFAULT_TRANSFER_CLI_TIMEOUT)
 
     def exec_python(self, session: str, code: str, *, timeout: int = 180) -> str:
-        proc = self.run_cli(
-            ["exec", "-s", session, "--timeout", str(timeout)],
-            input_text=code,
-            check=False,
-        )
+        wall_timeout = timeout + EXEC_WALL_TIMEOUT_MARGIN
+        last_timeout_err: ColabTimeoutError | None = None
+        for attempt in range(1, self.exec_retries + 1):
+            try:
+                proc = self.run_cli(
+                    ["exec", "-s", session, "--timeout", str(timeout)],
+                    input_text=code,
+                    check=False,
+                    timeout=wall_timeout,
+                )
+                break
+            except ColabTimeoutError as exc:
+                last_timeout_err = exc
+                if attempt >= self.exec_retries:
+                    raise ColabTimeoutError(
+                        f"colab exec hung past {wall_timeout}s across {self.exec_retries} attempts: {exc}"
+                    ) from exc
+                log(
+                    f"colab exec timed out after {wall_timeout}s "
+                    f"(attempt {attempt}/{self.exec_retries}); retrying..."
+                )
+                if self.exec_retry_backoff > 0:
+                    self._sleep_fn(self.exec_retry_backoff)
+        else:  # pragma: no cover - defensive guard
+            assert last_timeout_err is not None
+            raise last_timeout_err
+
         if proc.returncode != 0:
             detail = (proc.stderr or proc.stdout or "").strip()
             raise ColabMineruError(f"colab exec failed ({proc.returncode}):\n{detail}")
@@ -212,7 +265,7 @@ def ensure_mineru_installed(runner: ColabRunner, session: str, extra: str) -> No
     probe = runner.exec_json(
         session,
         _remote_shell_json_script("command -v mineru && mineru version --json"),
-        timeout=60,
+        timeout=SHORT_PROBE_TIMEOUT,
     )
     if probe["rc"] == 0:
         try:
@@ -240,7 +293,11 @@ def ensure_server_and_models(runner: ColabRunner, cfg: Config, session: str) -> 
     """Download/verify models if needed, start mineru server, and wait until managed tier is healthy."""
     target_managed_tier = managed_tier_for(cfg.tier)
 
-    status_res = runner.exec_json(session, _remote_shell_json_script("mineru server status --json"), timeout=60)
+    status_res = runner.exec_json(
+        session,
+        _remote_shell_json_script("mineru server status --json"),
+        timeout=SHORT_PROBE_TIMEOUT,
+    )
     if _is_server_ready(status_res, target_managed_tier):
         log(f"MinerU server already healthy for tier '{cfg.tier}'.")
         return
@@ -281,7 +338,11 @@ def ensure_server_and_models(runner: ColabRunner, cfg: Config, session: str) -> 
     log(f"Waiting for MinerU managed '{target_managed_tier}' server to become healthy...")
     deadline = time.monotonic() + cfg.server_timeout
     while time.monotonic() < deadline:
-        poll = runner.exec_json(session, _remote_shell_json_script("mineru server status --json"), timeout=60)
+        poll = runner.exec_json(
+            session,
+            _remote_shell_json_script("mineru server status --json"),
+            timeout=SHORT_PROBE_TIMEOUT,
+        )
         if _is_server_ready(poll, target_managed_tier):
             log(f"MinerU managed '{target_managed_tier}' server is healthy.")
             return
@@ -347,7 +408,11 @@ def submit_and_wait_parse(
     log(f"Submitted parse job id={parse_id} (pages={pages}, tier={tier}); polling...")
     deadline = time.monotonic() + parse_timeout
     while time.monotonic() < deadline:
-        check = runner.exec_json(session, _remote_shell_json_script(f"mineru show parse {parse_id} --json"), timeout=60)
+        check = runner.exec_json(
+            session,
+            _remote_shell_json_script(f"mineru show parse {parse_id} --json"),
+            timeout=SHORT_PROBE_TIMEOUT,
+        )
         if check["rc"] == 0:
             try:
                 info = json.loads(check["stdout"])
@@ -406,7 +471,7 @@ def get_remote_pdf_page_count(runner: ColabRunner, session: str, remote_pdf: str
         "    raise RuntimeError(p.stderr or p.stdout)\n"
         "print(p.stdout.strip())\n"
     )
-    res = runner.exec_json(session, code, timeout=60)
+    res = runner.exec_json(session, code, timeout=SHORT_PROBE_TIMEOUT)
     return int(res["pages"])
 
 
@@ -494,7 +559,7 @@ def collect_remote_diagnostics(runner: ColabRunner, session: str) -> str:
         "print('__COLAB_MINERU_JSON__:' + json.dumps(summary, ensure_ascii=False))\n"
     )
     try:
-        diag = runner.exec_json(session, code, timeout=60)
+        diag = runner.exec_json(session, code, timeout=SHORT_PROBE_TIMEOUT)
         return json.dumps(diag, indent=2, ensure_ascii=False)
     except Exception as exc:  # best-effort diagnostic capture
         return f"<failed to collect remote diagnostics: {exc}>"

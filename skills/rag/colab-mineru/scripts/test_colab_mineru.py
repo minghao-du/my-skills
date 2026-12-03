@@ -28,6 +28,7 @@ class FakeColabHarness:
         fail_all_parses: bool = False,
         total_pages: int = 90,
         corrupt_download: bool = False,
+        hang_subcommands: dict[str, int] | None = None,
     ) -> None:
         self.sessions = list(existing_sessions or [])
         self.gpu_available = gpu_available
@@ -38,16 +39,30 @@ class FakeColabHarness:
         self.fail_all_parses = fail_all_parses
         self.total_pages = total_pages
         self.corrupt_download = corrupt_download
+        self.remaining_hangs = dict(hang_subcommands or {})
 
         self.calls: list[list[str]] = []
+        self.timeouts: list[tuple[str, float | None]] = []
         self.remote_files: dict[str, bytes] = {}
         self.next_parse_id = 1
         self.parses: dict[int, dict] = {}
         self.stopped_sessions: list[str] = []
 
-    def __call__(self, cmd: list[str], *, input: str | None = None, text: bool = True, capture_output: bool = True) -> subprocess.CompletedProcess[str]:
+    def __call__(
+        self,
+        cmd: list[str],
+        *,
+        input: str | None = None,
+        text: bool = True,
+        capture_output: bool = True,
+        timeout: float | None = None,
+    ) -> subprocess.CompletedProcess[str]:
         self.calls.append(cmd)
         sub = cmd[1]
+        self.timeouts.append((sub, timeout))
+        if self.remaining_hangs.get(sub, 0) > 0:
+            self.remaining_hangs[sub] -= 1
+            raise subprocess.TimeoutExpired(cmd, timeout or 0)
 
         if sub == "sessions":
             out = "\n".join(
@@ -327,6 +342,74 @@ class ColabMineruTests(unittest.TestCase):
             cm.run_pipeline(cfg, runner=cm.ColabRunner("colab", run_fn=harness))
         self.assertFalse(out.exists())
         self.assertEqual(list(self.root.glob(".colab-mineru-*")), [])
+
+    def test_exec_timeout_retries_and_recovers(self) -> None:
+        harness = FakeColabHarness(
+            mineru_preinstalled=True,
+            server_prehealthy=True,
+            hang_subcommands={"exec": 2},
+        )
+        sleeps: list[float] = []
+        runner = cm.ColabRunner(
+            "colab",
+            run_fn=harness,
+            exec_retries=3,
+            exec_retry_backoff=1.5,
+            sleep_fn=sleeps.append,
+        )
+        out = self.root / "recovered.md"
+        cfg = cm.parse_args([str(self.pdf), str(out), "--poll-interval", "0"])
+        result = cm.run_pipeline(cfg, runner=runner)
+        self.assertTrue(result.exists())
+        self.assertEqual(sleeps, [1.5, 1.5])
+        self.assertEqual(harness.remaining_hangs["exec"], 0)
+        self.assertEqual(len(harness.stopped_sessions), 1)
+
+    def test_exec_timeout_exhausts_retries_and_stops_session(self) -> None:
+        harness = FakeColabHarness(
+            mineru_preinstalled=True,
+            server_prehealthy=True,
+            hang_subcommands={"exec": 10},
+        )
+        sleeps: list[float] = []
+        runner = cm.ColabRunner(
+            "colab",
+            run_fn=harness,
+            exec_retries=3,
+            exec_retry_backoff=0.5,
+            sleep_fn=sleeps.append,
+        )
+        out = self.root / "stuck.md"
+        cfg = cm.parse_args([str(self.pdf), str(out), "--poll-interval", "0"])
+        with self.assertRaises(cm.ColabTimeoutError):
+            cm.run_pipeline(cfg, runner=runner)
+        # Initial mkdir (2 retry sleeps) + collect_remote_diagnostics (2 retry sleeps).
+        self.assertEqual(sleeps, [0.5, 0.5, 0.5, 0.5])
+        self.assertEqual(sum(1 for c in harness.calls if c[1] == "exec"), 6)
+        self.assertEqual(len(harness.stopped_sessions), 1)
+
+    def test_cli_subcommands_enforce_wall_clock_timeouts(self) -> None:
+        harness = FakeColabHarness(existing_sessions=["[my-vm] gpu-t4"], mineru_preinstalled=True, server_prehealthy=True)
+        runner = cm.ColabRunner("colab", run_fn=harness, sleep_fn=lambda _: None)
+        out = self.root / "timeouts.md"
+        cfg = cm.parse_args([str(self.pdf), str(out), "-s", "my-vm", "--poll-interval", "0"])
+        cm.run_pipeline(cfg, runner=runner)
+
+        by_cmd: dict[str, list[float | None]] = {}
+        for sub, t in harness.timeouts:
+            by_cmd.setdefault(sub, []).append(t)
+        self.assertEqual(by_cmd["sessions"], [cm.DEFAULT_CLI_TIMEOUT])
+        self.assertEqual(by_cmd["upload"], [cm.DEFAULT_TRANSFER_CLI_TIMEOUT])
+        self.assertEqual(by_cmd["download"], [cm.DEFAULT_TRANSFER_CLI_TIMEOUT])
+        self.assertIn(cm.SHORT_PROBE_TIMEOUT + cm.EXEC_WALL_TIMEOUT_MARGIN, by_cmd["exec"])
+
+        # Non-exec subcommand timeouts must raise ColabTimeoutError without hanging and still stop newly created VMs.
+        harness_hang_upload = FakeColabHarness(hang_subcommands={"upload": 1})
+        runner_hang = cm.ColabRunner("colab", run_fn=harness_hang_upload, sleep_fn=lambda _: None)
+        cfg_hang = cm.parse_args([str(self.pdf), str(self.root / "upload-hang.md"), "--poll-interval", "0"])
+        with self.assertRaises(cm.ColabTimeoutError):
+            cm.run_pipeline(cfg_hang, runner=runner_hang)
+        self.assertEqual(len(harness_hang_upload.stopped_sessions), 1)
 
 
 if __name__ == "__main__":
